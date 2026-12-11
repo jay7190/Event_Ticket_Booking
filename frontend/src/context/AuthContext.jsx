@@ -95,8 +95,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleUnauthorized = () => setUser(null);
     const handleStorageChange = (event) => {
-      if (event.key === ACCESS_TOKEN_KEY && !event.newValue) {
-        setUser(null);
+      if (event.key === ACCESS_TOKEN_KEY || event.key === AUTH_USER_KEY) {
+        setUser(loadInitialUser());
       }
     };
 
