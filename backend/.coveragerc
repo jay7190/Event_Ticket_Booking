@@ -1,0 +1,12 @@
+[run]
+source = accounts,events,bookings,config
+omit =
+    */migrations/*
+    */tests/*
+    */__pycache__/*
+    config/__init__.py
+    config/asgi.py
+    config/settings.py
+    config/urls.py
+    config/wsgi.py
+    manage.py
