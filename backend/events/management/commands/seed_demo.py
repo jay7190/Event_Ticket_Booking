@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from decouple import config
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
@@ -220,6 +221,10 @@ class Command(BaseCommand):
         user_email = config("SEED_USER_EMAIL", default="user@stagepass.local")
         user_password = config("SEED_USER_PASSWORD", default="DemoPass123!")
 
+        scanner_username = config("SEED_SCANNER_USERNAME", default="scanner")
+        scanner_email = config("SEED_SCANNER_EMAIL", default="scanner@stagepass.local")
+        scanner_password = config("SEED_SCANNER_PASSWORD", default="ScannerPass123!")
+
         _, admin_created = _ensure_user(
             username=admin_username,
             email=admin_email,
@@ -232,6 +237,14 @@ class Command(BaseCommand):
             password=user_password,
             is_staff=False,
         )
+        scanner_user, scanner_created = _ensure_user(
+            username=scanner_username,
+            email=scanner_email,
+            password=scanner_password,
+            is_staff=False,
+        )
+        scanner_group, _ = Group.objects.get_or_create(name="scanner")
+        scanner_user.groups.add(scanner_group)
 
         now = timezone.now()
         events_created = 0
@@ -249,6 +262,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"seed_demo complete: admin={'created' if admin_created else 'existing'} ({admin_username}), "
                 f"user={'created' if user_created else 'existing'} ({user_username}), "
+                f"scanner={'created' if scanner_created else 'existing'} ({scanner_username}), "
                 f"events_created={events_created}."
             )
         )

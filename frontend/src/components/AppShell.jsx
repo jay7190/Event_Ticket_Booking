@@ -12,7 +12,7 @@ function navLinkClasses({ isActive }) {
 }
 
 export default function AppShell() {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, isScanner, logout } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -38,9 +38,17 @@ export default function AppShell() {
   }
 
   const navItems = [
+    ...(isScanner && !isAdmin
+      ? [{ to: "/scanner", label: "Gate Scanner", end: false }]
+      : []),
     { to: "/", label: "Events", end: true },
     { to: "/bookings", label: "My Bookings", end: false },
-    ...(isAdmin ? [{ to: "/admin", label: "Admin", end: false }] : []),
+    ...(isAdmin
+      ? [
+          { to: "/scanner", label: "Gate Scanner", end: false },
+          { to: "/admin", label: "Admin", end: false },
+        ]
+      : []),
   ];
 
   return (
@@ -80,11 +88,15 @@ export default function AppShell() {
           <div className="hidden md:flex items-center gap-3">
             <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700">
               <span>{user?.username || "Signed in"}</span>
-              {isAdmin && (
+              {isAdmin ? (
                 <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                   Admin
                 </span>
-              )}
+              ) : isScanner ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  Gate Scanner
+                </span>
+              ) : null}
             </div>
             <button
               type="button"
@@ -131,11 +143,15 @@ export default function AppShell() {
             <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
                 <span>{user?.username || "Signed in"}</span>
-                {isAdmin && (
+                {isAdmin ? (
                   <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                     Admin
                   </span>
-                )}
+                ) : isScanner ? (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    Gate Scanner
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"

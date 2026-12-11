@@ -33,9 +33,25 @@ class BookingEventSummarySerializer(serializers.ModelSerializer):
 
 
 class IssuedTicketSerializer(serializers.ModelSerializer):
+    scanned_by_username = serializers.CharField(
+        source="scanned_by.username",
+        read_only=True,
+        default=None,
+        allow_null=True,
+    )
+
     class Meta:
         model = Ticket
-        fields = ["id", "ticket_number", "ticket_code"]
+        fields = [
+            "id",
+            "ticket_number",
+            "ticket_code",
+            "is_active",
+            "deactivated_at",
+            "is_checked_in",
+            "scanned_at",
+            "scanned_by_username",
+        ]
         read_only_fields = fields
 
 
@@ -76,3 +92,58 @@ class AdminBookingSerializer(BookingSerializer):
     class Meta(BookingSerializer.Meta):
         fields = BookingSerializer.Meta.fields + ["buyer"]
         read_only_fields = fields
+
+
+class VerifyTicketRequestSerializer(serializers.Serializer):
+    ticket_code = serializers.CharField(max_length=1000)
+
+
+class VerifyTicketResponseSerializer(serializers.Serializer):
+    valid = serializers.BooleanField()
+    status = serializers.CharField()
+    ticket_code = serializers.CharField()
+    ticket_number = serializers.IntegerField()
+    total_tickets = serializers.IntegerField()
+    booking_id = serializers.IntegerField()
+    buyer_username = serializers.CharField()
+    mobile_number = serializers.CharField()
+    event_code = serializers.CharField()
+    event_name = serializers.CharField()
+    venue = serializers.CharField()
+    date_time = serializers.DateTimeField()
+    pass_name = serializers.CharField()
+    seating_location = serializers.CharField(allow_blank=True)
+    scanned_at = serializers.DateTimeField()
+    scanned_by_username = serializers.CharField(allow_null=True)
+
+
+class AttendanceEventSummarySerializer(serializers.Serializer):
+    event_id = serializers.IntegerField()
+    event_code = serializers.CharField()
+    event_name = serializers.CharField()
+    date_time = serializers.DateTimeField()
+    sold = serializers.IntegerField()
+    entered = serializers.IntegerField()
+    pending = serializers.IntegerField()
+
+
+class AttendanceScanLogSerializer(serializers.Serializer):
+    ticket_code = serializers.CharField()
+    ticket_number = serializers.IntegerField()
+    total_tickets = serializers.IntegerField()
+    event_code = serializers.CharField()
+    event_name = serializers.CharField()
+    pass_name = serializers.CharField()
+    seating_location = serializers.CharField(allow_blank=True)
+    buyer_username = serializers.CharField()
+    mobile_number = serializers.CharField()
+    scanned_by_username = serializers.CharField(allow_null=True)
+    scanned_at = serializers.DateTimeField()
+
+
+class AttendanceOverviewSerializer(serializers.Serializer):
+    tickets_sold = serializers.IntegerField()
+    tickets_entered = serializers.IntegerField()
+    tickets_pending = serializers.IntegerField()
+    by_event = AttendanceEventSummarySerializer(many=True)
+    recent_scans = AttendanceScanLogSerializer(many=True)

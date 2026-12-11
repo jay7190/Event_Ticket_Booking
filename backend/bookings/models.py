@@ -58,6 +58,17 @@ class Ticket(models.Model):
     )
     ticket_number = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     ticket_code = models.CharField(max_length=64, unique=True)
+    is_active = models.BooleanField(default=True)
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+    is_checked_in = models.BooleanField(default=False)
+    scanned_at = models.DateTimeField(null=True, blank=True)
+    scanned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="scanned_tickets",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

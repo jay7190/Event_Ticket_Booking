@@ -7,11 +7,14 @@ from rest_framework.views import APIView
 from bookings import services
 from bookings.serializers import (
     AdminBookingSerializer,
+    AttendanceOverviewSerializer,
     BookTicketsRequestSerializer,
     BookingSerializer,
+    VerifyTicketRequestSerializer,
+    VerifyTicketResponseSerializer,
 )
 from config.exceptions import ErrorResponseSerializer
-from config.permissions import IsAdminUser
+from config.permissions import IsAdminUser, IsScannerUser
 
 
 class BookEventTicketsView(APIView):
@@ -171,3 +174,36 @@ class AdminBookingsListView(APIView):
             AdminBookingSerializer(bookings, many=True).data,
             status=status.HTTP_200_OK,
         )
+
+
+class VerifyTicketView(APIView):
+    permission_classes = [IsAuthenticated, IsScannerUser]
+
+    @extend_schema(
+        summary="Scan and admit a ticket QR code once (Gate Scanner / Admin)",
+        request=VerifyTicketRequestSerializer,
+        responses={
+            200: VerifyTicketResponseSerializer,
+            404: ErrorResponseSerializer,
+            409: ErrorResponseSerializer,
+        },
+    )
+    def post(self, request):
+        serializer = VerifyTicketRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = services.verify_ticket_qr(
+            serializer.validated_data["ticket_code"],
+            scanner_user=request.user,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class TicketAttendanceView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    @extend_schema(
+        summary="Get sold vs entered ticket attendance and scan audit logs (Admin only)",
+        responses={200: AttendanceOverviewSerializer},
+    )
+    def get(self, request):
+        return Response(services.get_attendance_report(), status=status.HTTP_200_OK)

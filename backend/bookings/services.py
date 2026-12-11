@@ -1,8 +1,9 @@
 from decimal import Decimal
+import json
 import uuid
 
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -90,7 +91,7 @@ def list_user_bookings(*, user):
     return (
         Booking.objects.filter(user=user)
         .select_related("event")
-        .prefetch_related("tickets_issued")
+        .prefetch_related("tickets_issued__scanned_by")
         .order_by("-booked_at", "-id")
     )
 
@@ -99,7 +100,7 @@ def list_all_bookings(*, event_id=None, status_filter=None):
     """Return all bookings with buyer, event, pass tier, and ticket codes for admins."""
     qs = (
         Booking.objects.select_related("user", "event", "event_pass")
-        .prefetch_related("tickets_issued")
+        .prefetch_related("tickets_issued__scanned_by")
         .order_by("-booked_at", "-id")
     )
     if event_id:
@@ -136,7 +137,146 @@ def cancel_booking(*, user, booking_id: int) -> Booking:
 
         booking.status = Booking.Status.CANCELLED
         booking.save(update_fields=["status"])
+        # Deactivate every QR ticket code under this booking so it cannot be scanned.
+        booking.tickets_issued.update(is_active=False, deactivated_at=timezone.now())
         return booking
+
+
+def verify_ticket_qr(raw_payload: str, *, scanner_user=None) -> dict:
+    """Atomically scan a ticket QR code for venue entry; block cancelled or already-scanned passes."""
+    cleaned = (raw_payload or "").strip()
+    if not cleaned:
+        raise ValidationError({"ticket_code": "Ticket code or QR payload is required."})
+
+    ticket_code = cleaned
+    if cleaned.startswith("{"):
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict) and parsed.get("ticket_code"):
+                ticket_code = str(parsed["ticket_code"]).strip()
+        except json.JSONDecodeError:
+            raise ValidationError({"ticket_code": "Invalid QR JSON payload."})
+
+    with transaction.atomic():
+        try:
+            ticket = (
+                Ticket.objects.select_for_update(of=("self",))
+                .select_related("booking", "booking__user", "booking__event", "scanned_by")
+                .get(ticket_code=ticket_code)
+            )
+        except Ticket.DoesNotExist:
+            raise NotFound("Ticket QR code not found.")
+
+        booking = ticket.booking
+        if not ticket.is_active or booking.status == Booking.Status.CANCELLED:
+            raise ConflictError(
+                "This ticket QR code has been deactivated because the booking was cancelled and cannot be scanned."
+            )
+
+        if ticket.is_checked_in:
+            when = (
+                timezone.localtime(ticket.scanned_at).strftime("%d %b %Y, %I:%M %p")
+                if ticket.scanned_at
+                else "earlier"
+            )
+            who = ticket.scanned_by.username if ticket.scanned_by else "gate staff"
+            raise ConflictError(
+                f"Ticket {ticket.ticket_code} was already scanned on {when} by {who}. Duplicate entry is not allowed."
+            )
+
+        ticket.is_checked_in = True
+        ticket.scanned_at = timezone.now()
+        ticket.scanned_by = scanner_user
+        ticket.save(update_fields=["is_checked_in", "scanned_at", "scanned_by"])
+
+    return {
+        "valid": True,
+        "status": "admitted",
+        "ticket_code": ticket.ticket_code,
+        "ticket_number": ticket.ticket_number,
+        "total_tickets": booking.tickets,
+        "booking_id": booking.id,
+        "buyer_username": booking.user.username,
+        "mobile_number": booking.mobile_number,
+        "event_code": booking.event.code,
+        "event_name": booking.event.name,
+        "venue": booking.event.venue,
+        "date_time": booking.event.date_time,
+        "pass_name": booking.pass_name or "Standard",
+        "seating_location": booking.seating_location,
+        "scanned_at": ticket.scanned_at,
+        "scanned_by_username": scanner_user.username if scanner_user else None,
+    }
+
+
+def get_attendance_report() -> dict:
+    """Return sold vs entered ticket totals, per-event counts, and recent entry scan logs."""
+    active_tickets = Ticket.objects.filter(
+        booking__status=Booking.Status.CONFIRMED,
+        is_active=True,
+    )
+    totals = active_tickets.aggregate(
+        tickets_sold=Count("id"),
+        tickets_entered=Count("id", filter=Q(is_checked_in=True)),
+    )
+    tickets_sold = totals["tickets_sold"] or 0
+    tickets_entered = totals["tickets_entered"] or 0
+
+    event_rows = (
+        active_tickets.values(
+            "booking__event_id",
+            "booking__event__code",
+            "booking__event__name",
+            "booking__event__date_time",
+        )
+        .annotate(
+            sold=Count("id"),
+            entered=Count("id", filter=Q(is_checked_in=True)),
+        )
+        .order_by("booking__event__date_time", "booking__event_id")
+    )
+    by_event = [
+        {
+            "event_id": row["booking__event_id"],
+            "event_code": row["booking__event__code"],
+            "event_name": row["booking__event__name"],
+            "date_time": row["booking__event__date_time"],
+            "sold": row["sold"],
+            "entered": row["entered"],
+            "pending": row["sold"] - row["entered"],
+        }
+        for row in event_rows
+    ]
+
+    scanned_qs = (
+        Ticket.objects.filter(is_checked_in=True)
+        .select_related("booking", "booking__user", "booking__event", "scanned_by")
+        .order_by("-scanned_at", "-id")[:100]
+    )
+    recent_scans = [
+        {
+            "ticket_code": t.ticket_code,
+            "ticket_number": t.ticket_number,
+            "total_tickets": t.booking.tickets,
+            "event_code": t.booking.event.code,
+            "event_name": t.booking.event.name,
+            "pass_name": t.booking.pass_name or "Standard",
+            "seating_location": t.booking.seating_location,
+            "buyer_username": t.booking.user.username,
+            "mobile_number": t.booking.mobile_number,
+            "scanned_by_username": t.scanned_by.username if t.scanned_by else None,
+            "scanned_at": t.scanned_at,
+        }
+        for t in scanned_qs
+    ]
+
+    return {
+        "tickets_sold": tickets_sold,
+        "tickets_entered": tickets_entered,
+        "tickets_pending": tickets_sold - tickets_entered,
+        "by_event": by_event,
+        "recent_scans": recent_scans,
+    }
 
 
 def get_booking_summary() -> dict:

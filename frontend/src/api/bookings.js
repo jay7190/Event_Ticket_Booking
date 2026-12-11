@@ -29,3 +29,15 @@ export async function cancelBooking(bookingId) {
   const { data } = await apiClient.post(`/bookings/${bookingId}/cancel`);
   return data;
 }
+
+export async function verifyTicketQr(ticketCode) {
+  const { data } = await apiClient.post("/tickets/verify", {
+    ticket_code: ticketCode,
+  });
+  return data;
+}
+
+export async function fetchTicketAttendance() {
+  const { data } = await apiClient.get("/tickets/attendance");
+  return data;
+}

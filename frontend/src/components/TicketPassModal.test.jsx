@@ -58,8 +58,8 @@ describe("TicketPassModal", () => {
     await user.click(within(card1).getByRole("button", { name: /print ticket #1/i }));
     await vi.waitFor(() => expect(printSpy).toHaveBeenCalledTimes(2));
 
-    // Verify local download buttons trigger a real file download via Blob URL.
-    const createObjectUrlSpy = vi.fn(() => "blob:ticket-pass");
+    // Verify local PDF download buttons trigger a real application/pdf Blob download.
+    const createObjectUrlSpy = vi.fn(() => "blob:ticket-pdf");
     const revokeObjectUrlSpy = vi.fn();
     vi.stubGlobal("URL", {
       ...URL,
@@ -68,13 +68,53 @@ describe("TicketPassModal", () => {
     });
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
-    await user.click(screen.getByRole("button", { name: /download all 2/i }));
+    await user.click(screen.getByRole("button", { name: /download pdf \(2\)/i }));
     await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(createObjectUrlSpy.mock.calls[0][0].type).toBe("application/pdf");
 
-    await user.click(within(card1).getByRole("button", { name: /download ticket #1/i }));
+    await user.click(within(card1).getByRole("button", { name: /download pdf #1/i }));
     await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(2));
+    expect(createObjectUrlSpy.mock.calls[1][0].type).toBe("application/pdf");
 
     vi.unstubAllGlobals();
+  });
+
+  it("deactivates QR codes and hides PDF download and print when booking is cancelled", () => {
+    const cancelledBooking = {
+      id: 15,
+      event: 5,
+      tickets: 2,
+      mobile_number: "+919876543210",
+      total_price: "1000.00",
+      booked_at: "2026-12-10T10:00:00Z",
+      status: "cancelled",
+      event_details: {
+        id: 5,
+        code: "EVT-CAN",
+        name: "Cancelled Live Show",
+        venue: "Skyline Arena",
+        category: "concert",
+        date_time: "2099-06-01T18:00:00Z",
+        price: "500.00",
+      },
+      issued_tickets: [
+        { id: 1, ticket_number: 1, ticket_code: "SP-00015-01-AAA111", is_active: false },
+        { id: 2, ticket_number: 2, ticket_code: "SP-00015-02-BBB222", is_active: false },
+      ],
+    };
+
+    render(<TicketPassModal booking={cancelledBooking} onClose={vi.fn()} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/qr passes are deactivated/i);
+    expect(screen.queryByRole("button", { name: /download pdf/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /print/i })).not.toBeInTheDocument();
+
+    const card1 = screen.getByTestId("ticket-pass-1");
+    const card2 = screen.getByTestId("ticket-pass-2");
+    expect(card1.querySelector("svg")).toBeNull();
+    expect(card2.querySelector("svg")).toBeNull();
+    expect(screen.getByTestId("deactivated-qr-1")).toHaveTextContent(/qr deactivated/i);
+    expect(screen.getByTestId("deactivated-qr-2")).toHaveTextContent(/cannot scan/i);
   });
 });

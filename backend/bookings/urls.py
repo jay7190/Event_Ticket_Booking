@@ -5,6 +5,8 @@ from bookings.views import (
     BookEventTicketsView,
     CancelBookingView,
     MyBookingsListView,
+    TicketAttendanceView,
+    VerifyTicketView,
 )
 
 urlpatterns = [
@@ -16,4 +18,6 @@ urlpatterns = [
         CancelBookingView.as_view(),
         name="booking-cancel",
     ),
+    path("tickets/verify", VerifyTicketView.as_view(), name="ticket-verify"),
+    path("tickets/attendance", TicketAttendanceView.as_view(), name="ticket-attendance"),
 ]

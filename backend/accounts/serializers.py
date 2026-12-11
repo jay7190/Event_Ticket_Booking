@@ -27,11 +27,14 @@ class CurrentUserSerializer(serializers.ModelSerializer):
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
-    """Include username and is_staff in JWT claims so the frontend knows admin status."""
+    """Include username, is_staff, and is_scanner in JWT claims for the frontend."""
 
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
         token["username"] = user.username
         token["is_staff"] = user.is_staff
+        token["is_scanner"] = bool(
+            user.is_staff or user.groups.filter(name="scanner").exists()
+        )
         return token

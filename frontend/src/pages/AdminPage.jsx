@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { extractApiError } from "../api/auth";
-import { fetchAllBookings } from "../api/bookings";
+import { Link } from "react-router-dom";
+import {
+  createScannerAccount,
+  extractApiError,
+  fetchScannerAccounts,
+} from "../api/auth";
+import { fetchAllBookings, fetchTicketAttendance } from "../api/bookings";
 import {
   addEventSeats,
   deleteEvent,
@@ -22,6 +27,10 @@ export default function AdminPage() {
   const [bookings, setBookings] = useState([]);
   const [bookingSearch, setBookingSearch] = useState("");
   const [bookingStatusFilter, setBookingStatusFilter] = useState("all");
+  const [attendance, setAttendance] = useState(null);
+  const [scanners, setScanners] = useState([]);
+  const [scannerForm, setScannerForm] = useState({ username: "", email: "", password: "" });
+  const [isCreatingScanner, setIsCreatingScanner] = useState(false);
   const [selectedPass, setSelectedPass] = useState(null);
   const [summary, setSummary] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -37,14 +46,19 @@ export default function AdminPage() {
     setIsLoading(true);
     setError("");
     try {
-      const [eventsData, summaryData, bookingsData] = await Promise.all([
-        searchEvents({}),
-        fetchAdminSummary(),
-        fetchAllBookings(),
-      ]);
+      const [eventsData, summaryData, bookingsData, attendanceData, scannersData] =
+        await Promise.all([
+          searchEvents({}),
+          fetchAdminSummary(),
+          fetchAllBookings(),
+          Promise.resolve(fetchTicketAttendance()).catch(() => null),
+          Promise.resolve(fetchScannerAccounts()).catch(() => []),
+        ]);
       setEvents(eventsData);
       setSummary(summaryData);
       setBookings(bookingsData);
+      setAttendance(attendanceData);
+      setScanners(Array.isArray(scannersData) ? scannersData : []);
     } catch (err) {
       const msg = extractApiError(err, "Failed to load admin dashboard.");
       setError(msg);
@@ -120,6 +134,29 @@ export default function AdminPage() {
     }
   }
 
+  async function handleCreateScanner(e) {
+    e.preventDefault();
+    if (!scannerForm.username.trim() || !scannerForm.email.trim() || !scannerForm.password) {
+      toast.error("Username, email, and password are required.");
+      return;
+    }
+    setIsCreatingScanner(true);
+    try {
+      const created = await createScannerAccount({
+        username: scannerForm.username.trim(),
+        email: scannerForm.email.trim(),
+        password: scannerForm.password,
+      });
+      setScanners((prev) => [...prev, created]);
+      setScannerForm({ username: "", email: "", password: "" });
+      toast.success(`Gate scanner account "${created.username}" created.`);
+    } catch (err) {
+      toast.error(extractApiError(err, "Unable to create gate scanner account."));
+    } finally {
+      setIsCreatingScanner(false);
+    }
+  }
+
   return (
     <section aria-labelledby="admin-heading" className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -135,17 +172,25 @@ export default function AdminPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsCreateOpen(true)}
-          className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
-        >
-          + Add Event
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/scanner"
+            className="inline-flex items-center justify-center rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors"
+          >
+            Open Gate Scanner
+          </Link>
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+          >
+            + Add Event
+          </button>
+        </div>
       </div>
 
       {summary && (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <span className="text-xs font-medium text-slate-500">Upcoming Events</span>
             <p className="mt-1 text-2xl font-bold text-slate-900">{summary.upcoming_events}</p>
@@ -165,6 +210,15 @@ export default function AdminPage() {
             <p className="mt-1 text-2xl font-bold text-slate-900">{summary.tickets_sold}</p>
             <span className="text-xs text-slate-500">
               {summary.confirmed_bookings} confirmed bookings
+            </span>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <span className="text-xs font-medium text-slate-500">Tickets Entered</span>
+            <p className="mt-1 text-2xl font-bold text-indigo-700">
+              {attendance ? attendance.tickets_entered : 0}
+            </p>
+            <span className="text-xs text-slate-500">
+              {attendance ? `${attendance.tickets_pending} pending entry` : "Gate check-ins"}
             </span>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -211,6 +265,19 @@ export default function AdminPage() {
           >
             Ticket Buyers &amp; Orders ({bookings.length})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "attendance"}
+            onClick={() => setActiveTab("attendance")}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+              activeTab === "attendance"
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            Entry &amp; Scan Audit ({attendance?.tickets_entered ?? 0}/{attendance?.tickets_sold ?? 0})
+          </button>
         </div>
 
         <button
@@ -225,6 +292,168 @@ export default function AdminPage() {
 
       {isLoading ? (
         <AdminTableSkeleton />
+      ) : activeTab === "attendance" ? (
+        <div className="space-y-6">
+          {/* Sold vs Entered per Event */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <h2 className="text-base font-bold text-slate-900">
+              Sold vs Entered by Event
+            </h2>
+            {!attendance || attendance.by_event.length === 0 ? (
+              <p className="text-sm text-slate-500">No active ticket sales recorded yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-4">Event</th>
+                      <th className="py-2 pr-4">Sold</th>
+                      <th className="py-2 pr-4">Entered</th>
+                      <th className="py-2 pr-4">Pending</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {attendance.by_event.map((row) => (
+                      <tr key={row.event_id}>
+                        <td className="py-2.5 pr-4">
+                          <span className="font-semibold text-slate-900">{row.event_name}</span>{" "}
+                          <span className="font-mono text-xs text-slate-500">({row.event_code})</span>
+                        </td>
+                        <td className="py-2.5 pr-4 font-semibold text-slate-800">{row.sold}</td>
+                        <td className="py-2.5 pr-4 font-bold text-emerald-700">{row.entered}</td>
+                        <td className="py-2.5 pr-4 font-semibold text-amber-700">{row.pending}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Scan Audit Trail (Who scanned & When) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <h2 className="text-base font-bold text-slate-900">
+              Gate Entry Scan Log ({attendance?.recent_scans?.length ?? 0})
+            </h2>
+            {!attendance || attendance.recent_scans.length === 0 ? (
+              <p className="text-sm text-slate-500">No tickets have been scanned at the gate yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {attendance.recent_scans.map((scan) => (
+                  <div
+                    key={scan.ticket_code}
+                    className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-center sm:justify-between text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-mono font-bold text-emerald-800">
+                          {scan.ticket_code}
+                        </span>
+                        <span className="font-semibold text-slate-900">{scan.event_name}</span>
+                        <span className="text-slate-600">
+                          {scan.pass_name}
+                          {scan.seating_location ? ` (${scan.seating_location})` : ""}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">
+                        Guest: <strong>{scan.buyer_username}</strong>
+                        {scan.mobile_number ? ` · ${scan.mobile_number}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-left sm:text-right text-slate-600">
+                      <p>
+                        Scanned by{" "}
+                        <strong className="text-indigo-700">
+                          {scan.scanned_by_username || "Staff"}
+                        </strong>
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatDateTime(scan.scanned_at)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Gate Scanner Staff Management */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Gate Scanner Staff Accounts ({scanners.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Gate staff sign in on the same <code>/login</code> page and go directly to the dedicated QR Scanner without access to Admin controls.
+              </p>
+            </div>
+
+            {scanners.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {scanners.map((sc) => (
+                  <span
+                    key={sc.id}
+                    className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800"
+                  >
+                    {sc.username} ({sc.email})
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleCreateScanner}
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 sm:items-end"
+            >
+              <div>
+                <label htmlFor="scanner-username" className="block text-xs font-medium text-slate-600 mb-1">
+                  Scanner Username
+                </label>
+                <input
+                  id="scanner-username"
+                  type="text"
+                  value={scannerForm.username}
+                  onChange={(e) => setScannerForm((p) => ({ ...p, username: e.target.value }))}
+                  placeholder="gate_staff_1"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="scanner-email" className="block text-xs font-medium text-slate-600 mb-1">
+                  Email
+                </label>
+                <input
+                  id="scanner-email"
+                  type="email"
+                  value={scannerForm.email}
+                  onChange={(e) => setScannerForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="gate1@stagepass.local"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="scanner-password" className="block text-xs font-medium text-slate-600 mb-1">
+                  Password
+                </label>
+                <input
+                  id="scanner-password"
+                  type="password"
+                  value={scannerForm.password}
+                  onChange={(e) => setScannerForm((p) => ({ ...p, password: e.target.value }))}
+                  placeholder="Strong password"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isCreatingScanner}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+              >
+                {isCreatingScanner ? "Adding..." : "+ Create Gate Scanner"}
+              </button>
+            </form>
+          </div>
+        </div>
       ) : activeTab === "bookings" ? (
         <div className="space-y-4">
           <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -362,9 +591,20 @@ export default function AdminPage() {
                                 {booking.issued_tickets.map((t) => (
                                   <span
                                     key={t.ticket_code}
-                                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700"
+                                    className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                                      t.is_active === false || booking.status === "cancelled"
+                                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                                        : t.is_checked_in
+                                          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                          : "border-slate-200 bg-slate-50 text-slate-700"
+                                    }`}
                                   >
                                     #{t.ticket_number}: {t.ticket_code}
+                                    {t.is_active === false || booking.status === "cancelled"
+                                      ? " (Deactivated)"
+                                      : t.is_checked_in
+                                        ? ` (Entered · ${t.scanned_by_username || "Staff"})`
+                                        : " (Pending)"}
                                   </span>
                                 ))}
                               </div>

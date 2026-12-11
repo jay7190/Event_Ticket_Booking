@@ -19,6 +19,9 @@ def test_seed_demo_creates_admin_user_and_diverse_upcoming_events(monkeypatch):
     monkeypatch.setenv("SEED_USER_USERNAME", "env_user")
     monkeypatch.setenv("SEED_USER_EMAIL", "env_user@example.com")
     monkeypatch.setenv("SEED_USER_PASSWORD", "EnvUserPass123!")
+    monkeypatch.setenv("SEED_SCANNER_USERNAME", "env_scanner")
+    monkeypatch.setenv("SEED_SCANNER_EMAIL", "env_scanner@example.com")
+    monkeypatch.setenv("SEED_SCANNER_PASSWORD", "EnvScannerPass123!")
 
     call_command("seed_demo")
 
@@ -29,6 +32,11 @@ def test_seed_demo_creates_admin_user_and_diverse_upcoming_events(monkeypatch):
     normal_user = User.objects.get(username="env_user")
     assert normal_user.is_staff is False
     assert normal_user.check_password("EnvUserPass123!")
+
+    scanner_user = User.objects.get(username="env_scanner")
+    assert scanner_user.is_staff is False
+    assert scanner_user.groups.filter(name="scanner").exists()
+    assert scanner_user.check_password("EnvScannerPass123!")
 
     events = Event.objects.all()
     assert events.count() == 12

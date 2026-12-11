@@ -17,7 +17,7 @@ function validateLoginForm(values) {
 }
 
 export default function LoginPage() {
-  const { isAuthenticated, isAdmin, login } = useAuth();
+  const { isAuthenticated, isAdmin, isScanner, login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -32,7 +32,8 @@ export default function LoginPage() {
   const fromPath = location.state?.from?.pathname;
 
   if (isAuthenticated) {
-    return <Navigate to={fromPath || (isAdmin ? "/admin" : "/")} replace />;
+    const defaultRoute = isAdmin ? "/admin" : isScanner ? "/scanner" : "/";
+    return <Navigate to={fromPath || defaultRoute} replace />;
   }
 
   function handleChange(field) {
@@ -68,8 +69,10 @@ export default function LoginPage() {
       const isAdminUser = Boolean(
         loggedInUser?.is_staff || loggedInUser?.is_superuser || loggedInUser?.is_admin
       );
+      const isScannerUser = Boolean(loggedInUser?.is_scanner || isAdminUser);
+      const defaultRoute = isAdminUser ? "/admin" : isScannerUser ? "/scanner" : "/";
       toast.success("Signed in successfully.");
-      navigate(fromPath || (isAdminUser ? "/admin" : "/"), { replace: true });
+      navigate(fromPath || defaultRoute, { replace: true });
     } catch (error) {
       const message = extractApiError(error, "Invalid username or password.");
       setServerError(message);

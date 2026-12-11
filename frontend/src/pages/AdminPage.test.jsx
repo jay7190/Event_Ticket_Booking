@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as authApi from "../api/auth";
 import * as bookingsApi from "../api/bookings";
 import * as eventsApi from "../api/events";
 import { ToastProvider } from "../context/ToastContext";
@@ -16,7 +17,17 @@ vi.mock("../api/events", () => ({
 
 vi.mock("../api/bookings", () => ({
   fetchAllBookings: vi.fn(),
+  fetchTicketAttendance: vi.fn(),
 }));
+
+vi.mock("../api/auth", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    fetchScannerAccounts: vi.fn(),
+    createScannerAccount: vi.fn(),
+  };
+});
 
 describe("AdminPage Ticket Buyers & Orders", () => {
   beforeEach(() => {
@@ -26,6 +37,7 @@ describe("AdminPage Ticket Buyers & Orders", () => {
   it("shows buyer name, mobile, booking timestamp, pass details, and QR pass modal", async () => {
     const user = userEvent.setup();
     eventsApi.searchEvents.mockResolvedValue([]);
+    authApi.fetchScannerAccounts.mockResolvedValue([]);
     eventsApi.fetchAdminSummary.mockResolvedValue({
       upcoming_events: 1,
       sold_out_events: 0,
@@ -34,6 +46,37 @@ describe("AdminPage Ticket Buyers & Orders", () => {
       confirmed_bookings: 1,
       tickets_sold: 2,
       total_revenue: "6998.00",
+    });
+    bookingsApi.fetchTicketAttendance.mockResolvedValue({
+      tickets_sold: 2,
+      tickets_entered: 1,
+      tickets_pending: 1,
+      by_event: [
+        {
+          event_id: 1,
+          event_code: "EVT-1",
+          event_name: "Arijit Live",
+          date_time: "2099-06-01T18:00:00Z",
+          sold: 2,
+          entered: 1,
+          pending: 1,
+        },
+      ],
+      recent_scans: [
+        {
+          ticket_code: "SP-00042-01-ABC111",
+          ticket_number: 1,
+          total_tickets: 2,
+          event_code: "EVT-1",
+          event_name: "Arijit Live",
+          pass_name: "Diamond",
+          seating_location: "VIP Front Row",
+          buyer_username: "jay_buyer",
+          mobile_number: "+919876543210",
+          scanned_by_username: "gate_staff_1",
+          scanned_at: "2026-12-11T18:10:00Z",
+        },
+      ],
     });
     bookingsApi.fetchAllBookings.mockResolvedValue([
       {
@@ -84,5 +127,13 @@ describe("AdminPage Ticket Buyers & Orders", () => {
     await user.click(screen.getByRole("button", { name: /view pass \/ qr/i }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("SP-00042-02-DEF222")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /close e-ticket/i }));
+
+    // Check Sold vs Entered & Gate Scan Audit tab
+    const auditTab = screen.getByRole("tab", { name: /entry & scan audit/i });
+    await user.click(auditTab);
+    expect(await screen.findByText(/sold vs entered by event/i)).toBeInTheDocument();
+    expect(screen.getByText("gate_staff_1")).toBeInTheDocument();
+    expect(screen.getByText("SP-00042-01-ABC111")).toBeInTheDocument();
   });
 });

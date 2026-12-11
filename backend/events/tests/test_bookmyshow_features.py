@@ -288,3 +288,131 @@ def test_admin_can_list_all_bookings_with_buyer_time_and_ticket_details(
     assert order["mobile_number"] == "+919876543210"
     assert order["booked_at"]
     assert len(order["issued_tickets"]) == 2
+
+
+@pytest.mark.django_db
+def test_cancelled_booking_deactivates_ticket_qr_and_blocks_scanning(
+    user_client, admin_client, future_event
+):
+    """Active tickets verify (200); cancelling deactivates all ticket QRs and blocks scanning (409)."""
+    booked = user_client.post(
+        f"/api/events/{future_event.id}/book",
+        {"tickets": 2, "mobile_number": "+919876543210"},
+        format="json",
+    )
+    assert booked.status_code == 201
+    booking_data = booked.json()
+    code_1 = booking_data["issued_tickets"][0]["ticket_code"]
+    code_2 = booking_data["issued_tickets"][1]["ticket_code"]
+    assert booking_data["issued_tickets"][0]["is_active"] is True
+
+    # Non-admin users cannot verify tickets at the gate.
+    assert_error_payload(
+        user_client.post("/api/tickets/verify", {"ticket_code": code_1}, format="json"),
+        403,
+    )
+
+    # Active ticket passes verification (both code string and JSON QR payload).
+    ok = admin_client.post("/api/tickets/verify", {"ticket_code": code_1}, format="json")
+    assert ok.status_code == 200
+    assert ok.json()["valid"] is True
+    assert ok.json()["status"] == "admitted"
+
+    # Scanning the same ticket a second time is blocked (409).
+    repeat = admin_client.post("/api/tickets/verify", {"ticket_code": code_1}, format="json")
+    assert repeat.status_code == 409
+    assert "already scanned" in repeat.json()["error"].lower()
+
+    ok_json = admin_client.post(
+        "/api/tickets/verify",
+        {"ticket_code": f'{{"ticket_code": "{code_2}", "booking_id": {booking_data["id"]}}}'},
+        format="json",
+    )
+    assert ok_json.status_code == 200
+
+    # Unknown code returns 404.
+    assert_error_payload(
+        admin_client.post("/api/tickets/verify", {"ticket_code": "SP-UNKNOWN"}, format="json"),
+        404,
+    )
+
+    # Cancelling the booking deactivates every issued ticket QR.
+    cancelled = user_client.post(f"/api/bookings/{booking_data['id']}/cancel")
+    assert cancelled.status_code == 200
+    for ticket in cancelled.json()["issued_tickets"]:
+        assert ticket["is_active"] is False
+        assert ticket["deactivated_at"] is not None
+
+    # Scanning deactivated tickets is rejected with 409 Conflict.
+    for code in (code_1, code_2):
+        scan_blocked = admin_client.post(
+            "/api/tickets/verify", {"ticket_code": code}, format="json"
+        )
+        assert scan_blocked.status_code == 409
+        assert "deactivated" in scan_blocked.json()["error"].lower()
+
+
+@pytest.mark.django_db
+def test_gate_scanner_account_single_scan_and_admin_attendance_audit(
+    api_client, user_client, admin_client, future_event
+):
+    """Gate scanner logs in via /api/auth/login, admits once, blocks repeats, and admin sees sold vs entered."""
+    # Admin creates a dedicated gate scanner account.
+    scanner_resp = admin_client.post(
+        "/api/auth/scanners",
+        {
+            "username": "gate_staff_1",
+            "email": "gate1@stagepass.local",
+            "password": "GateStaffPass123!",
+        },
+        format="json",
+    )
+    assert scanner_resp.status_code == 201
+
+    # Scanner logs in through the same /api/auth/login endpoint.
+    login_resp = api_client.post(
+        "/api/auth/login",
+        {"username": "gate_staff_1", "password": "GateStaffPass123!"},
+        format="json",
+    )
+    assert login_resp.status_code == 200
+    scanner_token = login_resp.json()["access"]
+
+    # User buys 2 tickets.
+    booked = user_client.post(
+        f"/api/events/{future_event.id}/book",
+        {"tickets": 2, "mobile_number": "+919876543210"},
+        format="json",
+    )
+    assert booked.status_code == 201
+    codes = [t["ticket_code"] for t in booked.json()["issued_tickets"]]
+
+    # Scanner user cannot access admin-only endpoints (403).
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {scanner_token}")
+    assert_error_payload(api_client.get("/api/tickets/attendance"), 403)
+    assert_error_payload(api_client.get("/api/bookings"), 403)
+
+    # Gate scanner admits ticket #1 once, and cannot scan it again.
+    admit = api_client.post("/api/tickets/verify", {"ticket_code": codes[0]}, format="json")
+    assert admit.status_code == 200
+    assert admit.json()["scanned_by_username"] == "gate_staff_1"
+    assert admit.json()["scanned_at"]
+
+    dup = api_client.post("/api/tickets/verify", {"ticket_code": codes[0]}, format="json")
+    assert dup.status_code == 409
+    assert "gate_staff_1" in dup.json()["error"]
+
+    # Admin checks sold vs entered attendance records and scan audit log.
+    att_resp = admin_client.get("/api/tickets/attendance")
+    assert att_resp.status_code == 200
+    att = att_resp.json()
+    assert att["tickets_sold"] == 2
+    assert att["tickets_entered"] == 1
+    assert att["tickets_pending"] == 1
+    assert len(att["by_event"]) == 1
+    assert att["by_event"][0]["sold"] == 2
+    assert att["by_event"][0]["entered"] == 1
+    assert att["by_event"][0]["pending"] == 1
+    assert len(att["recent_scans"]) == 1
+    assert att["recent_scans"][0]["ticket_code"] == codes[0]
+    assert att["recent_scans"][0]["scanned_by_username"] == "gate_staff_1"

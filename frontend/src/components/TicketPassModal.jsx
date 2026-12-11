@@ -1,7 +1,7 @@
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
 import { formatCurrency, formatDateTime } from "../utils/formatters";
-import { downloadTicketPasses } from "../utils/ticketDownload";
+import { downloadTicketPdf } from "../utils/ticketDownload";
 
 function resolveIssuedTickets(booking) {
   if (Array.isArray(booking.issued_tickets) && booking.issued_tickets.length > 0) {
@@ -43,27 +43,31 @@ export default function TicketPassModal({ booking, onClose }) {
   const issuedTickets = resolveIssuedTickets(booking);
   const totalCount = issuedTickets.length;
   const isConfirmed = booking.status === "confirmed";
+  const isCancelled = booking.status === "cancelled";
   const perTicketPrice = Number(booking.total_price) / totalCount;
 
   function handlePrintAll() {
+    if (isCancelled) return;
     setPrintTargetTicket(null);
     setTimeout(() => window.print(), 0);
   }
 
   function handlePrintSingle(ticketNumber) {
+    if (isCancelled) return;
     setPrintTargetTicket(ticketNumber);
     setTimeout(() => window.print(), 0);
   }
 
   async function handleDownloadAll() {
+    if (isCancelled) return;
     setDownloadingKey("all");
     const safeCode = (details?.code || `Order-${booking.id}`).replace(/[^a-zA-Z0-9_-]/g, "-");
     try {
-      await downloadTicketPasses({
+      await downloadTicketPdf({
         booking,
         tickets: issuedTickets,
         containerEl: modalRef.current,
-        filename: `StagePass-${safeCode}-Order-${booking.id}.png`,
+        filename: `StagePass-${safeCode}-Order-${booking.id}.pdf`,
       });
     } finally {
       setDownloadingKey(null);
@@ -71,14 +75,15 @@ export default function TicketPassModal({ booking, onClose }) {
   }
 
   async function handleDownloadSingle(ticket) {
+    if (isCancelled || ticket.is_active === false) return;
     setDownloadingKey(ticket.ticket_number);
     const safeCode = (details?.code || `Order-${booking.id}`).replace(/[^a-zA-Z0-9_-]/g, "-");
     try {
-      await downloadTicketPasses({
+      await downloadTicketPdf({
         booking,
         tickets: [ticket],
         containerEl: modalRef.current,
-        filename: `StagePass-${safeCode}-Ticket-${ticket.ticket_number}.png`,
+        filename: `StagePass-${safeCode}-Ticket-${ticket.ticket_number}.pdf`,
       });
     } finally {
       setDownloadingKey(null);
@@ -109,23 +114,27 @@ export default function TicketPassModal({ booking, onClose }) {
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={downloadingKey !== null}
-              onClick={handleDownloadAll}
-              className="rounded-xl border border-emerald-600 bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60"
-            >
-              {downloadingKey === "all"
-                ? "Downloading..."
-                : `Download ${totalCount > 1 ? `All ${totalCount}` : "Ticket"}`}
-            </button>
-            <button
-              type="button"
-              onClick={handlePrintAll}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            >
-              Print All {totalCount} Ticket{totalCount === 1 ? "" : "s"}
-            </button>
+            {!isCancelled && (
+              <>
+                <button
+                  type="button"
+                  disabled={downloadingKey !== null}
+                  onClick={handleDownloadAll}
+                  className="rounded-xl border border-emerald-600 bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60"
+                >
+                  {downloadingKey === "all"
+                    ? "Preparing PDF..."
+                    : `Download PDF${totalCount > 1 ? ` (${totalCount})` : ""}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintAll}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  Print All {totalCount} Ticket{totalCount === 1 ? "" : "s"}
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -137,11 +146,22 @@ export default function TicketPassModal({ booking, onClose }) {
           </div>
         </div>
 
+        {isCancelled && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-medium text-rose-800"
+          >
+            This booking was cancelled. All QR passes are deactivated, cannot be scanned, and PDF download is disabled.
+          </div>
+        )}
+
         {/* Individual Ticket Passes (1 per ticket purchased, each with its own unique QR code) */}
         <div className="space-y-4">
           {issuedTickets.map((ticket) => {
+            const ticketActive = !isCancelled && ticket.is_active !== false;
             const hideInPrint =
-              printTargetTicket !== null && printTargetTicket !== ticket.ticket_number;
+              !ticketActive ||
+              (printTargetTicket !== null && printTargetTicket !== ticket.ticket_number);
 
             const qrValue = JSON.stringify({
               ticket_code: ticket.ticket_code,
@@ -235,33 +255,49 @@ export default function TicketPassModal({ booking, onClose }) {
                   </div>
 
                   <div className="flex flex-col items-center gap-2 border-t border-dashed border-slate-200 pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
-                    <div className="rounded-xl border border-slate-200 bg-white p-2">
-                      <QRCodeSVG
-                        value={qrValue}
-                        size={104}
-                        level="M"
-                        title={`QR code for ${ticket.ticket_code}`}
-                      />
-                    </div>
-                    <div className="no-print flex flex-col items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={downloadingKey !== null}
-                        onClick={() => handleDownloadSingle(ticket)}
-                        className="text-xs font-semibold text-emerald-700 hover:text-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded px-2 py-0.5 disabled:opacity-60"
+                    {ticketActive ? (
+                      <>
+                        <div className="rounded-xl border border-slate-200 bg-white p-2">
+                          <QRCodeSVG
+                            value={qrValue}
+                            size={104}
+                            level="M"
+                            title={`QR code for ${ticket.ticket_code}`}
+                          />
+                        </div>
+                        <div className="no-print flex flex-col items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={downloadingKey !== null}
+                            onClick={() => handleDownloadSingle(ticket)}
+                            className="text-xs font-semibold text-emerald-700 hover:text-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded px-2 py-0.5 disabled:opacity-60"
+                          >
+                            {downloadingKey === ticket.ticket_number
+                              ? "Saving PDF..."
+                              : `Download PDF #${ticket.ticket_number}`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintSingle(ticket.ticket_number)}
+                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded px-2 py-0.5"
+                          >
+                            Print Ticket #{ticket.ticket_number}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div
+                        data-testid={`deactivated-qr-${ticket.ticket_number}`}
+                        className="flex h-28 w-28 flex-col items-center justify-center rounded-xl border-2 border-dashed border-rose-300 bg-rose-50 p-2 text-center"
                       >
-                        {downloadingKey === ticket.ticket_number
-                          ? "Saving..."
-                          : `Download Ticket #${ticket.ticket_number}`}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePrintSingle(ticket.ticket_number)}
-                        className="text-xs font-semibold text-indigo-600 hover:text-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded px-2 py-0.5"
-                      >
-                        Print Ticket #{ticket.ticket_number}
-                      </button>
-                    </div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+                          QR Deactivated
+                        </span>
+                        <span className="mt-1 text-[10px] font-medium text-rose-600">
+                          Cancelled · Cannot scan
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </article>

@@ -55,6 +55,7 @@ function loadInitialUser() {
         id: payload.user_id ?? payload.sub ?? null,
         username: payload.username ?? "",
         is_staff: Boolean(payload.is_staff || payload.is_admin),
+        is_scanner: Boolean(payload.is_scanner || payload.is_staff || payload.is_admin),
       }
     : null;
 }
@@ -83,6 +84,7 @@ export function AuthProvider({ children }) {
       id: payload?.user_id ?? payload?.sub ?? null,
       username: payload?.username ?? "",
       is_staff: Boolean(payload?.is_staff || payload?.is_admin),
+      is_scanner: Boolean(payload?.is_scanner || payload?.is_staff || payload?.is_admin),
     };
 
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(resolvedUser));
@@ -111,6 +113,9 @@ export function AuthProvider({ children }) {
       user,
       isAuthenticated: Boolean(user),
       isAdmin: Boolean(user?.is_staff || user?.is_superuser || user?.is_admin),
+      isScanner: Boolean(
+        user?.is_scanner || user?.is_staff || user?.is_superuser || user?.is_admin
+      ),
       login,
       logout,
     }),
