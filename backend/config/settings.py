@@ -28,12 +28,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = config("DJANGO_DEBUG", default=False, cast=bool)
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = config(
-    "DJANGO_SECRET_KEY",
-    default="dev-only-secret-key" if DEBUG else "",
+SECRET_KEY = (
+    config("DJANGO_SECRET_KEY", default="").strip()
+    or config("SECRET_KEY", default="").strip()
+    or ("dev-only-secret-key" if DEBUG else "")
 )
 if not SECRET_KEY:
-    raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DEBUG is False.")
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY (or SECRET_KEY) must be set when DEBUG is False."
+    )
 
 _VERCEL_HOSTS = [
     host
