@@ -12,7 +12,6 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
 
 from decouple import Csv, config
 from django.core.exceptions import ImproperlyConfigured
@@ -28,24 +27,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = config("DJANGO_DEBUG", default=False, cast=bool)
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = (
-    config("DJANGO_SECRET_KEY", default="").strip()
-    or config("SECRET_KEY", default="").strip()
-    or ("dev-only-secret-key" if DEBUG else "")
+SECRET_KEY = config(
+    "DJANGO_SECRET_KEY",
+    default="dev-only-secret-key" if DEBUG else "",
 )
 if not SECRET_KEY:
-    raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY (or SECRET_KEY) must be set when DEBUG is False."
-    )
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DEBUG is False.")
 
 ALLOWED_HOSTS = config("DJANGO_ALLOWED_HOSTS", default="localhost,127.0.0.1", cast=Csv())
-_render_hostname = config("RENDER_EXTERNAL_HOSTNAME", default="").strip()
-if _render_hostname and _render_hostname not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append(_render_hostname)
-if config("RENDER", default=""):
-    if ".onrender.com" not in ALLOWED_HOSTS:
-        ALLOWED_HOSTS.append(".onrender.com")
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
 # Application definition
@@ -69,7 +58,6 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -102,37 +90,16 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-database_url = config("DATABASE_URL", default="")
-if database_url:
-    parsed_db = urlparse(database_url)
-    db_options = {
-        key: values[-1]
-        for key, values in parse_qs(parsed_db.query).items()
-        if values
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": config("DB_NAME", default="ticket_booking"),
+        "USER": config("DB_USER", default="postgres"),
+        "PASSWORD": config("DB_PASSWORD", default="postgres"),
+        "HOST": config("DB_HOST", default="localhost"),
+        "PORT": config("DB_PORT", default="5432"),
     }
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": unquote(parsed_db.path.lstrip("/")),
-            "USER": unquote(parsed_db.username or ""),
-            "PASSWORD": unquote(parsed_db.password or ""),
-            "HOST": parsed_db.hostname or "",
-            "PORT": str(parsed_db.port or 5432),
-            "CONN_MAX_AGE": 600,
-            **({"OPTIONS": db_options} if db_options else {}),
-        }
-    }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": config("DB_NAME", default="ticket_booking"),
-            "USER": config("DB_USER", default="postgres"),
-            "PASSWORD": config("DB_PASSWORD", default="postgres"),
-            "HOST": config("DB_HOST", default="localhost"),
-            "PORT": config("DB_PORT", default="5432"),
-        }
-    }
+}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -173,12 +140,6 @@ CORS_ALLOWED_ORIGINS = config(
     default="http://localhost:5173,http://127.0.0.1:5173",
     cast=Csv(),
 )
-_frontend_url = config("FRONTEND_URL", default="").strip().rstrip("/")
-if _frontend_url and _frontend_url not in CORS_ALLOWED_ORIGINS:
-    CORS_ALLOWED_ORIGINS.append(_frontend_url)
-CORS_ALLOWED_ORIGIN_REGEXES = config("CORS_ALLOWED_ORIGIN_REGEXES", default="", cast=Csv())
-if config("RENDER", default="") and not CORS_ALLOWED_ORIGIN_REGEXES:
-    CORS_ALLOWED_ORIGIN_REGEXES = [r"^https://[a-z0-9-]+\.onrender\.com$"]
 
 
 # Password validation
@@ -215,16 +176,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
-STORAGES = {
-    "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-    },
-    "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
-    },
-}
+STATIC_URL = 'static/'
 
 
 # Email
