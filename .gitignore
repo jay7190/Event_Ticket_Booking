@@ -10,6 +10,7 @@ venv/
 .coverage
 htmlcov/
 coverage.xml
+backend/staticfiles/
 
 # Node / Frontend
 node_modules/
