@@ -1,10 +1,10 @@
-import jsQR from "jsqr";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { extractApiError } from "../api/auth";
 import { verifyTicketQr } from "../api/bookings";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { formatDateTime } from "../utils/formatters";
+import { decodeQrFromImage, decodeQrFromVideo } from "../utils/qrDecoder";
 
 export default function ScannerPage() {
   const { user } = useAuth();
@@ -82,38 +82,28 @@ export default function ScannerPage() {
     [toast]
   );
 
-  const scanVideoFrame = useCallback(() => {
+  const scanVideoFrame = useCallback(async () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas || !streamRef.current) {
       return;
     }
 
-    if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
-          inversionAttempts: "dontInvert",
-        });
-
-        if (decoded?.data) {
-          const now = Date.now();
-          const sameAsRecent =
-            decoded.data === lastScannedRef.current.code &&
-            now - lastScannedRef.current.at < 3000;
-          if (!sameAsRecent && !isSubmittingRef.current) {
-            lastScannedRef.current = { code: decoded.data, at: now };
-            submitScan(decoded.data);
-          }
-        }
+    const decodedData = await decodeQrFromVideo(video, canvas);
+    if (decodedData) {
+      const now = Date.now();
+      const sameAsRecent =
+        decodedData === lastScannedRef.current.code &&
+        now - lastScannedRef.current.at < 3000;
+      if (!sameAsRecent && !isSubmittingRef.current) {
+        lastScannedRef.current = { code: decodedData, at: now };
+        submitScan(decodedData);
       }
     }
 
-    rafRef.current = requestAnimationFrame(scanVideoFrame);
+    if (streamRef.current) {
+      rafRef.current = requestAnimationFrame(scanVideoFrame);
+    }
   }, [submitScan]);
 
   async function startCamera() {
@@ -161,22 +151,12 @@ export default function ScannerPage() {
         el.src = imgUrl;
       });
 
-      const canvas = document.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        toast.error("Image scanning is not supported in this browser.");
-        return;
-      }
-      ctx.drawImage(img, 0, 0);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const decoded = jsQR(imageData.data, imageData.width, imageData.height);
-      if (!decoded?.data) {
+      const decodedData = await decodeQrFromImage(img);
+      if (!decodedData) {
         toast.error("No QR code detected in that photo. Try holding closer or typing the code.");
         return;
       }
-      await submitScan(decoded.data);
+      await submitScan(decodedData);
     } catch {
       toast.error("Unable to read the selected QR image.");
     } finally {

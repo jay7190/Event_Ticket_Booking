@@ -27,7 +27,6 @@ export default function App() {
                 <Route path="/" element={<EventsPage />} />
                 <Route path="/events/:eventId" element={<EventDetailPage />} />
                 <Route path="/bookings" element={<MyBookingsPage />} />
-
                 <Route element={<ScannerRoute />}>
                   <Route path="/scanner" element={<ScannerPage />} />
                 </Route>

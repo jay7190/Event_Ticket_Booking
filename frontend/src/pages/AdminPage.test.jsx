@@ -136,4 +136,66 @@ describe("AdminPage Ticket Buyers & Orders", () => {
     expect(screen.getByText("gate_staff_1")).toBeInTheDocument();
     expect(screen.getByText("SP-00042-01-ABC111")).toBeInTheDocument();
   });
+
+  it("allows admins to add seats, open edit/create event modal, and delete an event", async () => {
+    const user = userEvent.setup();
+    const adminEvent = {
+      id: 9,
+      code: "EVT-ADM",
+      name: "Admin Test Gala",
+      venue: "Grand Palace",
+      category: "theatre",
+      date_time: "2099-09-15T18:00:00Z",
+      price: "800.00",
+      seats_available: 10,
+      passes: [],
+    };
+    eventsApi.searchEvents.mockResolvedValue([adminEvent]);
+    authApi.fetchScannerAccounts.mockResolvedValue([]);
+    eventsApi.fetchAdminSummary.mockResolvedValue({
+      upcoming_events: 1,
+      sold_out_events: 0,
+      total_events: 1,
+      total_seats_available: 10,
+      confirmed_bookings: 0,
+      tickets_sold: 0,
+      total_revenue: "0.00",
+    });
+    bookingsApi.fetchTicketAttendance.mockResolvedValue({
+      tickets_sold: 0,
+      tickets_entered: 0,
+      tickets_pending: 0,
+      by_event: [],
+      recent_scans: [],
+    });
+    bookingsApi.fetchAllBookings.mockResolvedValue([]);
+    eventsApi.addEventSeats.mockResolvedValue({ ...adminEvent, seats_available: 60 });
+    eventsApi.deleteEvent.mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <AdminPage />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Admin Test Gala")).toBeInTheDocument();
+
+    // Add 50 seats
+    await user.type(screen.getByLabelText(/add seats to admin test gala/i), "50");
+    await user.click(screen.getByRole("button", { name: /^add$/i }));
+    expect(eventsApi.addEventSeats).toHaveBeenCalledWith(9, 50, null);
+    expect(await screen.findByText("60")).toBeInTheDocument();
+
+    // Open Add Event modal
+    await user.click(screen.getByRole("button", { name: /\+ add event/i }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /cancel/i }));
+
+    // Delete event with confirmation
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+    await user.click(screen.getByRole("button", { name: /^confirm$/i }));
+    expect(eventsApi.deleteEvent).toHaveBeenCalledWith(9);
+  });
 });

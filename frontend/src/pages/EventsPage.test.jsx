@@ -312,4 +312,55 @@ describe("EventsPage & BookTicketsModal", () => {
       expect(bookingsApi.bookTickets).toHaveBeenCalledWith(7, 2, "+919876543210", 13);
     });
   });
+
+  it("searches and filters events by name, venue, category, and price range", async () => {
+    const user = userEvent.setup();
+    eventsApi.fetchUpcomingEvents.mockResolvedValue([
+      {
+        id: 1,
+        code: "EVT-JAZZ",
+        name: "Midnight Jazz",
+        venue: "Blue Hall",
+        category: "concert",
+        date_time: "2099-06-01T18:00:00Z",
+        price: "500.00",
+        seats_available: 20,
+      },
+    ]);
+    eventsApi.searchEvents.mockResolvedValue([
+      {
+        id: 2,
+        code: "EVT-CONF",
+        name: "AI Summit",
+        venue: "Tech Dome",
+        category: "conference",
+        date_time: "2099-08-01T10:00:00Z",
+        price: "1500.00",
+        seats_available: 40,
+      },
+    ]);
+
+    renderEventsPage();
+    const initialGrid = await screen.findByTestId("events-grid");
+    expect(within(initialGrid).getByText("Midnight Jazz")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/event name/i), "AI");
+    await user.type(screen.getByLabelText(/venue/i), "Tech");
+    await user.selectOptions(screen.getByLabelText(/^category$/i), "conference");
+    await user.type(screen.getByLabelText(/min price/i), "1000");
+    await user.click(screen.getByRole("button", { name: /apply filters/i }));
+
+    await waitFor(() => {
+      expect(eventsApi.searchEvents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "AI",
+          venue: "Tech",
+          category: "conference",
+          min_price: "1000",
+        })
+      );
+    });
+    const updatedGrid = await screen.findByTestId("events-grid");
+    expect(within(updatedGrid).getByText("AI Summit")).toBeInTheDocument();
+  });
 });

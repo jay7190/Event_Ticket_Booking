@@ -1,5 +1,6 @@
 from decimal import Decimal
 import json
+import re
 import uuid
 
 from django.db import transaction
@@ -156,13 +157,17 @@ def verify_ticket_qr(raw_payload: str, *, scanner_user=None) -> dict:
                 ticket_code = str(parsed["ticket_code"]).strip()
         except json.JSONDecodeError:
             raise ValidationError({"ticket_code": "Invalid QR JSON payload."})
+    else:
+        embedded_match = re.search(r"(SP-\d+-\d+-[A-Za-z0-9]+)", cleaned, flags=re.IGNORECASE)
+        if embedded_match:
+            ticket_code = embedded_match.group(1)
 
     with transaction.atomic():
         try:
             ticket = (
                 Ticket.objects.select_for_update(of=("self",))
                 .select_related("booking", "booking__user", "booking__event", "scanned_by")
-                .get(ticket_code=ticket_code)
+                .get(ticket_code__iexact=ticket_code)
             )
         except Ticket.DoesNotExist:
             raise NotFound("Ticket QR code not found.")

@@ -163,17 +163,6 @@ export default function TicketPassModal({ booking, onClose }) {
               !ticketActive ||
               (printTargetTicket !== null && printTargetTicket !== ticket.ticket_number);
 
-            const qrValue = JSON.stringify({
-              ticket_code: ticket.ticket_code,
-              booking_id: booking.id,
-              ticket_number: ticket.ticket_number,
-              total_tickets: totalCount,
-              pass_name: booking.pass_name || "Standard",
-              seating_location: booking.seating_location || "",
-              event_code: details?.code || String(booking.event),
-              mobile: booking.mobile_number || "",
-            });
-
             return (
               <article
                 key={ticket.ticket_code}
@@ -259,9 +248,10 @@ export default function TicketPassModal({ booking, onClose }) {
                       <>
                         <div className="rounded-xl border border-slate-200 bg-white p-2">
                           <QRCodeSVG
-                            value={qrValue}
-                            size={104}
+                            value={ticket.ticket_code}
+                            size={128}
                             level="M"
+                            includeMargin
                             title={`QR code for ${ticket.ticket_code}`}
                           />
                         </div>

@@ -13,13 +13,14 @@ from accounts.serializers import (
     RegisterSerializer,
     UserSerializer,
 )
+from accounts.throttles import LoginRateThrottle
 from config.permissions import IsAdminUser
 
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "auth"
+    throttle_scope = "auth_register"
 
     @extend_schema(
         summary="Register a new user account",
@@ -39,15 +40,15 @@ class RegisterView(APIView):
 
 class LoginView(TokenObtainPairView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "auth"
+    throttle_classes = [LoginRateThrottle]
+    throttle_scope = "auth_login"
     serializer_class = CustomTokenObtainPairSerializer
 
 
 class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "auth"
+    throttle_scope = "auth_refresh"
 
 
 class CurrentUserView(APIView):

@@ -113,6 +113,9 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_RATES": {
         "auth": config("AUTH_THROTTLE_RATE", default="10/minute"),
+        "auth_register": config("AUTH_REGISTER_THROTTLE_RATE", default="10/minute"),
+        "auth_login": config("AUTH_LOGIN_THROTTLE_RATE", default="10/minute"),
+        "auth_refresh": config("AUTH_REFRESH_THROTTLE_RATE", default="10/minute"),
     },
     "EXCEPTION_HANDLER": "config.exceptions.custom_exception_handler",
 }

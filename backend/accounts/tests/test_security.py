@@ -133,3 +133,26 @@ def test_my_bookings_ignores_user_query_param_injection(api_client):
     returned_ids = [item["id"] for item in response.json()]
     assert returned_ids == [alice_booking.id]
     assert bob_booking.id not in returned_ids
+
+
+@pytest.mark.django_db
+def test_distinct_users_from_same_ip_can_log_in_without_hitting_shared_throttle(api_client):
+    """20 different users on a shared NAT IP can all log in without tripping single-account throttle."""
+    for idx in range(20):
+        username = f"nat_user_{idx:02d}"
+        User.objects.create_user(
+            username=username,
+            email=f"{username}@example.com",
+            password="StrongPassword123!",
+        )
+
+    statuses = []
+    for idx in range(20):
+        resp = api_client.post(
+            "/api/auth/login",
+            {"username": f"nat_user_{idx:02d}", "password": "StrongPassword123!"},
+            format="json",
+        )
+        statuses.append(resp.status_code)
+
+    assert all(code == 200 for code in statuses)

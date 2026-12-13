@@ -416,3 +416,33 @@ def test_gate_scanner_account_single_scan_and_admin_attendance_audit(
     assert len(att["recent_scans"]) == 1
     assert att["recent_scans"][0]["ticket_code"] == codes[0]
     assert att["recent_scans"][0]["scanned_by_username"] == "gate_staff_1"
+
+
+@pytest.mark.django_db
+def test_verify_ticket_accepts_lowercase_and_embedded_sp_code(
+    admin_client, user_client, future_event
+):
+    """Scanning a confirmed ticket succeeds for lowercase codes and embedded SP-... strings."""
+    booked = user_client.post(
+        f"/api/events/{future_event.id}/book",
+        {"tickets": 2, "mobile_number": "+919876543210"},
+        format="json",
+    )
+    assert booked.status_code == 201
+    codes = [t["ticket_code"] for t in booked.json()["issued_tickets"]]
+
+    lowercase_resp = admin_client.post(
+        "/api/tickets/verify",
+        {"ticket_code": f"  {codes[0].lower()}  "},
+        format="json",
+    )
+    assert lowercase_resp.status_code == 200
+    assert lowercase_resp.json()["ticket_code"] == codes[0]
+
+    embedded_resp = admin_client.post(
+        "/api/tickets/verify",
+        {"ticket_code": f"Ticket: {codes[1]}"},
+        format="json",
+    )
+    assert embedded_resp.status_code == 200
+    assert embedded_resp.json()["ticket_code"] == codes[1]
