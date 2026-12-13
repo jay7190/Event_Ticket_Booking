@@ -39,4 +39,4 @@ services:
         fromService:
           type: web
           name: stagepass-backend
-          property: url
+          envVarKey: RENDER_EXTERNAL_URL
