@@ -18,6 +18,10 @@
       }
     },
     {
+      "source": "/((?!api/|assets/|posters/)[^.]*)",
+      "destination": "/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"
