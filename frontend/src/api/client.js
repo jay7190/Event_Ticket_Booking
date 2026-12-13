@@ -4,7 +4,8 @@ export const ACCESS_TOKEN_KEY = "access_token";
 export const REFRESH_TOKEN_KEY = "refresh_token";
 export const AUTH_USER_KEY = "auth_user";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
 
 export function clearStoredAuth() {
   localStorage.removeItem(ACCESS_TOKEN_KEY);

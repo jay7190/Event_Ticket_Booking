@@ -10,8 +10,6 @@ venv/
 .coverage
 htmlcov/
 coverage.xml
-backend/staticfiles/
-.vercel
 
 # Node / Frontend
 node_modules/
@@ -24,6 +22,3 @@ Thumbs.db
 .vscode/
 .idea/
 *.bundle
-
-.vercel
-.env*
